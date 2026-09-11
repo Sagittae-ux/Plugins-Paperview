@@ -15,6 +15,7 @@
 // - Regularizador de nomes próprios para prevenção do erro de fontes cursivas
 //   tendo que ser revisadas manualmente para troca de caixa de título
 // - Medidas preventivas contra espaços duplos e espaços antes do começo de frases
+// - Aumento de escopo para renomeação de arquivos, permitindo nome fantasia mas mantendo o SKU no começo como validação
 
 //         ♡  ╱|、
 //           (˚ˎ 。7
@@ -83,7 +84,9 @@
 
     var entryFolder = Folder("~/Documents/PRODUCAO"); //Colar o caminho de arquivo da pasta de entrada aqui
 
-    var rootFolder = Folder("~/Documents/TEMPLATES"); //Colar o caminho de arquivo da pasta de templates aqui
+    var rootFolder = Folder("/Volumes/producao/00-Diagramacao/MyPlanner/02-MY-Bases_de_Personalizacao/!!MY-BASES SCRIPT");
+
+    //Colar o caminho de arquivo da pasta de templates aqui
 
     var userID = "Alyssa"; //Nome do diagramador para registro no documento exportado
 
@@ -104,6 +107,7 @@
     var ignoredSKUs = {
 
     };
+
 
     // ======================================================
     // LOG DE PROCESSO
@@ -278,6 +282,8 @@
         var nomeIndex = -1;
         var targetHeaders = {
             "DIGITE_O_NOME_A_SER_IMPRESSO": true,
+            "DIGITE_O_MONOGRAMA_A_SER_IMPRESSO": true,
+            "DIGITE_O_SOBRENOME_A_SER_IMPRESSO": true,
             "DIGITE_O_NOME_A_SER_IMPRESSO_NA_CAPA": true
         };
 
@@ -406,6 +412,13 @@
     function findTemplate(sku) {
         if (!sku) return null;
 
+        var normalizedSku = sku.toLowerCase();
+
+        function matchesTemplate(item) {
+            var lowerName = item.name.toLowerCase();
+            return lowerName.indexOf(normalizedSku) === 0 && lowerName.slice(-5) === ".indt";
+        }
+
         var directTemplate = File(rootFolder.fsName + "/" + sku + ".indt");
         if (directTemplate.exists) {
             return directTemplate;
@@ -416,8 +429,10 @@
             for (var i = 0; i < items.length; i++) {
                 var item = items[i];
 
-                if (item instanceof File && item.name.toLowerCase() === sku.toLowerCase() + ".indt") {
-                    return item;
+                if (item instanceof File) {
+                    if (matchesTemplate(item)) {
+                        return item;
+                    }
                 }
 
                 if (item instanceof Folder) {
