@@ -1,6 +1,6 @@
 // ignisCalor.jsx
 // Batch CSV → SKU → Template → Data Merge → Limpeza → Exportação → Distribuição   
-// Versão 4.1
+// Versão 4.2
 // Dev: Alyssa Ferreiro @Sagittae-UX
 
 // Esse script foi produzido baseado no sistema provisório de ferramentas de 
@@ -10,12 +10,10 @@
 // emendados para a lista de processamento manual.
 // Em caso de dúvidas ou necessidade de patches, entrar em contato com a dev.
 
-// v4.1
+// v4.2
 // Recursos adicionais em teste nesse patch:
-// - Regularizador de nomes próprios para prevenção do erro de fontes cursivas
-//   tendo que ser revisadas manualmente para troca de caixa de título
-// - Medidas preventivas contra espaços duplos e espaços antes do começo de frases
-// - Aumento de escopo para renomeação de arquivos, permitindo nome fantasia mas mantendo o SKU no começo como validação
+// - Função adicionada para fechar aspas
+// - Adição de função de correção de espaços antes de quebra
 
 //         ♡  ╱|、
 //           (˚ˎ 。7
@@ -82,13 +80,11 @@
 
     var exportPreset = "Diagramacao2025"; //Preset exata padronizada para produção
 
-    var entryFolder = Folder("~/Documents/PRODUCAO"); //Colar o caminho de arquivo da pasta de entrada aqui
+    var entryFolder = Folder("/Users/Shared/0-Fechamento/PRODUCAO-PP"); //Colar o caminho de arquivo da pasta de entrada aqui
 
-    var rootFolder = Folder("/Volumes/producao/00-Diagramacao/MyPlanner/02-MY-Bases_de_Personalizacao/!!MY-BASES SCRIPT");
+    var rootFolder = Folder("/Volumes/producao/00-Diagramacao/PaperView/02-PP-Bases_de_Personalizacao/!!PP-BASES SCRIPT"); //Colar o caminho de arquivo da pasta de templates aqui
 
-    //Colar o caminho de arquivo da pasta de templates aqui
-
-    var userID = "Alyssa"; //Nome do diagramador para registro no documento exportado
+    var userID = "4LY55-A"; //Nome do diagramador para registro no documento exportado
 
     // ======================================================
     // LISTA NEGRA - SKUs PARA PROCESSAMENTO MANUAL AQUI
@@ -107,7 +103,6 @@
     var ignoredSKUs = {
 
     };
-
 
     // ======================================================
     // LOG DE PROCESSO
@@ -416,10 +411,16 @@
 
         function matchesTemplate(item) {
             var lowerName = item.name.toLowerCase();
-            return lowerName.indexOf(normalizedSku) === 0 && lowerName.slice(-5) === ".indt";
+            var hasSkuPrefix = lowerName.indexOf(normalizedSku) === 0;
+            var hasIndtExtension = lowerName.slice(-5) === ".indt";
+            var hasAdditionalName = lowerName.length > normalizedSku.length + 5;
+
+            // Permite nomes de template com SKU + nome + qualquer texto extra
+            // antes da extensão .indt, como: SKU, SKU Nome, SKU Nome Extra.indt
+            return hasSkuPrefix && hasIndtExtension && hasAdditionalName;
         }
 
-        var directTemplate = File(rootFolder.fsName + "/" + sku + ".indt");
+        var directTemplate = File(rootFolder.fsName + "/" + sku);
         if (directTemplate.exists) {
             return directTemplate;
         }
@@ -687,14 +688,6 @@
         }
 
 
-
-        // Espaços em branco sem texto ou quebra de linha = "^\ \h*?$"
-
-        // GREP de substituição
-        // Um ou mais espaços em branco que precedem uma linha e não possuem nada antes = ^\ {1,}\b
-        // Um ou mais espaços em branco após uma linha que não possuem nada depois = \b\ {1,}$
-        // Espaços duplos no meio de palavras = \b\s{2,}\b
-
         app.findGrepPreferences.findWhat = "\\\\n";
         app.changeGrepPreferences.changeTo = "\\n";
         doc.changeGrep();
@@ -705,6 +698,18 @@
 
         app.findGrepPreferences.findWhat = "^\\s+";
         app.changeGrepPreferences.changeTo = "";
+        doc.changeGrep();
+
+        app.findGrepPreferences.findWhat = " \n";
+        app.changeGrepPreferences.changeTo = "\n";
+        doc.changeGrep();
+
+        app.findGrepPreferences.findWhat = "(?<=.)\“";
+        app.changeGrepPreferences.changeTo = "”";
+        doc.changeGrep();
+
+        app.findGrepPreferences.findWhat = "\“(?<=.)";
+        app.changeGrepPreferences.changeTo = "“";
         doc.changeGrep();
 
         app.findGrepPreferences = NothingEnum.nothing;
