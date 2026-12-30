@@ -1,19 +1,16 @@
 // ignisCalor.jsx
 // Batch CSV → SKU → Template → Data Merge → Limpeza → Exportação → Distribuição   
-// Versão 4.2
+// Versão 4.3
 // Dev: Alyssa Ferreiro @Sagittae-UX
 
 // Esse script foi produzido baseado no sistema provisório de ferramentas de 
-// diagramação, consolidando processos de busca de produto, mescla, padronização, revisões corretivas e exportação em um
-// motor de processamento específico para a empresa.
-// O script possui blocos configuráveis no início que devem ser alterados de acordo com o usuário e à medida que arquivos forem 
-// emendados para a lista de processamento manual.
+// diagramação, consolidando processos de busca de produto, mescla, padronização, revisões corretivas e exportação em um motor de processamento específico para a empresa.
+// O script possui blocos configuráveis no início que devem ser alterados de acordo com o usuário e à medida que arquivos forem emendados para a lista de processamento manual.
 // Em caso de dúvidas ou necessidade de patches, entrar em contato com a dev.
 
-// v4.2
+// v4.3
 // Recursos adicionais em teste nesse patch:
-// - Função adicionada para fechar aspas
-// - Adição de função de correção de espaços antes de quebra
+// Lista de pedidos manuais automatizada com base nos SKU's encontrados dentro da pasta de bases sem RegEx
 
 //         ♡  ╱|、
 //           (˚ˎ 。7
@@ -25,13 +22,13 @@
 // - Busca recursiva de arquivos CSV em subpastas.
 // - Identificação automática de SKU a partir de parsing do conteúdo do CSV.
 // - Associação dinâmica de templates baseados no SKU detectado na pasta raiz.
+// - Distinção entre pedidos manuais e automatizados baseado em localização.
 // - Mesclagem de dados utilizando o recurso Data Merge do InDesign.
 // - Limpeza automática do documento mesclado (remoção de marcadores, quadros vazios, etc.).
 // - Exportação em lote para formatos INDD e PDF com presets definidos.
 // - Processamento dinâmico de acordo com condicionais presentes no pedido.
 // - Separação de pedidos sem template e marcados como manuais para as pastas relevantes.
 // - Registro detalhado de processos, erros, pedidos manuais e templates faltando em um arquivo de log.
-// - Detecção de caracteres Unicode não capturados pela fonte de fallback implantada para encaminhamento manual. 
 // - Fallback para evitar duplicatas de arquivos já processados, tornando o plugin seguro para múltiplos passes.
 
 
@@ -46,19 +43,16 @@
 //    - rootFolder: Caminho da pasta de templates contendo os arquivos .indt.
 //    - userID: Nome do diagramador para registro no documento exportado.
 
-// 3. Adicionar SKUs problemáticos ou determinados como impossíveis de automatizar sempre que necessário. 
-//    Os arquivos serão mesclados, salvos, catalogados e movidos para a pasta "_MANUAL". Pedidos que não
-//    possuem template válido na pasta raiz serão enviados para a pasta "_SEM_BASE".
-//    Ao fim do processo, conferir as pastas e processar os arquivos restantes.
+// 3. Baixar e extrair o lote a ser processado na pasta de input, de nome PRODUCAO.
 
-// 4. Baixar e extrair o lote a ser processado na pasta de input, de nome PRODUCAO.
-
-// 5. Abrir o Adobe InDesign, na janela de utilitários, executar o script. Recomenda-se
+// 4. Abrir o Adobe InDesign, na janela de utilitários, executar o script. Recomenda-se
 //    a criação de um atalho para facilitar o uso (Editar > Atalhos do Teclado > Área do produto: Scripts).
 
-// 6. Ao final do processamento, um relatório será gerado na caixa de diálogo, detalhando o tamanho do lote, erros e
+// 5. Ao final do processamento, um relatório será gerado na caixa de diálogo, detalhando o tamanho do lote, erros e
 //    templates faltando por SKU. Um relatório detalhado do processamento de cada item individualmente, detalhando cada
 //    erro será criado no mesmo local da pasta contendo o lote.
+
+// 6. Produtos inclusos na pasta manual serão mesclados e salvos apenas, necessitando ser verificado e diagramado antes de ser exportado manualmente.
 
 // 7. Caso existam templates faltando, checar os produtos, adicionar à pasta de templates e executar o script novamente. 
 //    Diagramar os arquivos marcados para processamento manual utilizando as ferramentas anteriores de revisão e exportação.
@@ -80,29 +74,36 @@
 
     var exportPreset = "Diagramacao2025"; //Preset exata padronizada para produção
 
-    var entryFolder = Folder("/Users/Shared/0-Fechamento/PRODUCAO-PP"); //Colar o caminho de arquivo da pasta de entrada aqui
+    var entryFolder = Folder("/Users/cachorro/Documents/PRODUCAO-PP"); //Colar o caminho de arquivo da pasta de entrada aqui
 
     var rootFolder = Folder("/Volumes/producao/00-Diagramacao/PaperView/02-PP-Bases_de_Personalizacao/!!PP-BASES SCRIPT"); //Colar o caminho de arquivo da pasta de templates aqui
 
     var userID = "4LY55-A"; //Nome do diagramador para registro no documento exportado
 
-    // ======================================================
-    // LISTA NEGRA - SKUs PARA PROCESSAMENTO MANUAL AQUI
-    // ======================================================
+    var ignoredFolder = Folder("/Volumes/producao/00-Diagramacao/PaperView/02-PP-Bases_de_Personalizacao/!2027"); //Pasta de bases revisadas sem RegEx, itens encontrados nessa pasta serão mesclados sem exportar
 
-    // Lista reservada para chancelas, itens complexos demais para diagramação automática 
-    // ou arquivos antigos não adequados para o script.
-    // Ajustar e incluir bases conforme necessário, adicionando o SKU exato como
-    // aparece no site, entre aspas e separando por vírgula, como no exemplo abaixo:
+    var ignoredSKUs = {};
 
-    // var ignoredSKUs {
-    //     "MD####": true,
-    //     "CA0000": true
-    // };
+    // Lê SKUs da pasta de ignorados e de suas subpastas.
+    function collectIgnoredSKUs(folder) {
+        if (!folder || !folder.exists) return;
 
-    var ignoredSKUs = {
+        var items = folder.getFiles();
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
+            var match = item.name.match(/^([A-Za-z]{2,3}[0-9]+)(?:[^A-Za-z0-9]|$)/);
 
-    };
+            if (match) {
+                ignoredSKUs[match[1].toUpperCase()] = true;
+            }
+
+            if (item instanceof Folder) {
+                collectIgnoredSKUs(item);
+            }
+        }
+    }
+
+    collectIgnoredSKUs(ignoredFolder);
 
     // ======================================================
     // LOG DE PROCESSO
@@ -133,11 +134,11 @@
     // Contadores zerados
     var processedFiles = 0;
     var errorCount = 0;
-    var totalBlacklistedFiles = 0;
+    var manualFiles = 0;
 
     var missingTemplateCounter = {}; // Indicados no fim do log com o código de SKU
     var outputFolder = {}; // Número de pedidos processados com sucesso
-    var blacklistCounter = {}; // Contador de SKUs listados para processamento manual
+    var manualCounter = {}; // Contador de SKUs listados para processamento manual
 
     // ======================================================
     // CRIAÇÃO DA PASTA DE IGNORADOS / TEMPLATES AUSENTES
@@ -274,7 +275,7 @@
 
         // Caso a coluna de nome se manifeste de alguma outra maneira, inclua aqui 
         var headers = records[0];
-        var nomeIndex = -1;
+        var nomeIndices = [];
         var targetHeaders = {
             "DIGITE_O_NOME_A_SER_IMPRESSO": true,
             "DIGITE_O_MONOGRAMA_A_SER_IMPRESSO": true,
@@ -289,18 +290,20 @@
                 .replace(/^\s+|\s+$/g, "");
 
             if (targetHeaders[header]) {
-                nomeIndex = h;
-                break;
+                nomeIndices.push(h);
             }
         }
-        if (nomeIndex === -1) return;
+        if (nomeIndices.length === 0) return;
 
         for (var r = 1; r < records.length; r++) {
             var row = records[r];
             if (!row || row.length === 0) continue;
-            var val = row[nomeIndex];
-            if (val) {
-                row[nomeIndex] = titleCase(val);
+            for (var n = 0; n < nomeIndices.length; n++) {
+                var nomeIndex = nomeIndices[n];
+                var val = row[nomeIndex];
+                if (val) {
+                    row[nomeIndex] = titleCase(val);
+                }
             }
             records[r] = row;
         }
@@ -413,37 +416,36 @@
             var lowerName = item.name.toLowerCase();
             var hasSkuPrefix = lowerName.indexOf(normalizedSku) === 0;
             var hasIndtExtension = lowerName.slice(-5) === ".indt";
-            var hasAdditionalName = lowerName.length > normalizedSku.length + 5;
 
-            // Permite nomes de template com SKU + nome + qualquer texto extra
-            // antes da extensão .indt, como: SKU, SKU Nome, SKU Nome Extra.indt
-            return hasSkuPrefix && hasIndtExtension && hasAdditionalName;
-        }
-
-        var directTemplate = File(rootFolder.fsName + "/" + sku);
-        if (directTemplate.exists) {
-            return directTemplate;
+            // Permite nomes de template com SKU, SKU + nome ou texto adicional.
+            return hasSkuPrefix && hasIndtExtension;
         }
 
         function search(folder) {
+            if (!folder || !folder.exists) return null;
+
             var items = folder.getFiles();
             for (var i = 0; i < items.length; i++) {
                 var item = items[i];
 
-                if (item instanceof File) {
-                    if (matchesTemplate(item)) {
-                        return item;
-                    }
+                if (item instanceof File && matchesTemplate(item)) {
+                    return item;
                 }
 
                 if (item instanceof Folder) {
                     var found = search(item);
-                    if (found) {
-                        return found;
-                    }
+                    if (found) return found;
                 }
             }
             return null;
+        }
+
+        // Bases localizadas na pasta de SKUs ignorados têm precedência para
+        // esses SKUs. Assim, elas entram no fluxo manual de mescla + INDD.
+        if (isIgnoredSKU(sku)) {
+            var ignoredTemplatesFolder = Folder("/Volumes/producao/00-Diagramacao/PaperView/02-PP-Bases_de_Personalizacao/!2027");
+            var ignoredTemplate = search(ignoredTemplatesFolder);
+            if (ignoredTemplate) return ignoredTemplate;
         }
 
         return search(rootFolder);
@@ -566,56 +568,6 @@
         }
 
         return null;
-    }
-
-    // ======================================================
-    // FUNÇÃO EXPERIMENTAL: FALLBACK PARA UNICODE
-    // ======================================================
-
-    // Função experimental para tentar determinar alcances de Unicode
-    // Não foi deteminado como confiável para a eliminação de Unicodes problemáticos,
-    // mas o impacto no processamento que esse trecho de código foi determinado como vestigial
-    // para encorajar sua remoção.
-
-    function unicodeFallback(doc) {
-
-        function badUnicode(code) {
-
-            return (
-                (code >= 0x2600 && code <= 0x26FF) ||   // Misc Symbols
-                (code >= 0x2700 && code <= 0x27BF) ||   // Dingbats
-                (code >= 0x1F300 && code <= 0x1F5FF) || // Misc Pictographs
-                (code >= 0x1F600 && code <= 0x1F64F) || // Emoticons
-                (code >= 0x1F680 && code <= 0x1F6FF) || // Transport
-                (code >= 0x1F900 && code <= 0x1F9FF) || // Supplemental
-                (code >= 0x1FA00 && code <= 0x1FAFF)    // Extended Symbols
-            );
-        }
-
-        for (var s = 0; s < doc.stories.length; s++) {
-
-            var contents = doc.stories[s].contents;
-
-            for (var i = 0; i < contents.length; i++) {
-
-                var code = contents.charCodeAt(i);
-
-                // Suporte a surrogate pairs (emoji acima de U+FFFF)
-                if (0xD800 <= code && code <= 0xDBFF && i + 1 < contents.length) {
-                    var next = contents.charCodeAt(i + 1);
-                    if (0xDC00 <= next && next <= 0xDFFF) {
-                        code = ((code - 0xD800) * 0x400) + (next - 0xDC00) + 0x10000;
-                        i++;
-                    }
-                }
-
-                if (badUnicode(code)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     // ======================================================
@@ -819,17 +771,24 @@
         if (isIgnoredSKU(sku) || orderState[orderKey].hasBlacklist) {
             orderState[orderKey].hasBlacklist = true;
 
-            if (!blacklistCounter[sku]) {
-                blacklistCounter[sku] = { count: 0 };
+            if (!manualCounter[sku]) {
+                manualCounter[sku] = { count: 0 };
             }
-            blacklistCounter[sku].count++;
-            totalBlacklistedFiles++;
+            manualCounter[sku].count++;
+            manualFiles++;
 
             log("SKU em blacklist identificado.");
         }
 
         var template = findTemplate(sku);
         if (!template || !template.exists) {
+
+            // SKUs da lista manual devem seguir para _MANUAL, mesmo quando não
+            // houver template disponível (não podem ser tratados como _SEM_BASE).
+            if (isIgnoredSKU(sku) || orderState[orderKey].hasBlacklist) {
+                log("SKU em blacklist sem template → fluxo manual: " + sku);
+                continue;
+            }
 
             if (!missingTemplateCounter[sku]) {
                 missingTemplateCounter[sku] = [];
@@ -873,19 +832,6 @@
             log("ERRO: Falha na mesclagem: " + csv.name);
             docBase.close(SaveOptions.NO);
             continue;
-        }
-
-        if (unicodeFallback(mergedDocument)) {
-
-            orderState[orderKey].hasBlacklist = true;
-
-            if (!blacklistCounter[sku]) {
-                blacklistCounter[sku] = { count: 0 };
-            }
-            blacklistCounter[sku].count++;
-            totalBlacklistedFiles++;
-
-            log("Fallback ativado → marcado como manual.");
         }
 
         if (isIgnoredSKU(sku) || orderState[orderKey].hasBlacklist) {
@@ -1043,10 +989,10 @@
     // ALERT FINAL + FECHAMENTO DO LOG
     // ======================================================
 
-    for (var s in blacklistCounter) {
+    for (var s in manualCounter) {
 
         log("SKU: " + s);
-        log(" Ocorrências: " + blacklistCounter[s].count);
+        log(" Ocorrências: " + manualCounter[s].count);
     }
 
     var msg =
@@ -1054,7 +1000,7 @@
         "Total de pedidos: " + csvFiles.length + "\n" +
         "Processados: " + processedFiles + "\n" +
         "Erros: " + errorCount + "\n" +
-        "Enviados para manual: " + totalBlacklistedFiles + "\n" +
+        "Enviados para manual: " + manualFiles + "\n" +
         "Templates faltando:";
 
     var missingTemplates = false;
@@ -1070,7 +1016,7 @@
     log("FIM DO LOTE: " + new Date());
     log("Processados: " + processedFiles);
     log("Erros: " + errorCount);
-    log("Arquivos manuais movidos: " + totalBlacklistedFiles);
+    log("Arquivos manuais movidos: " + manualFiles);
     if (missingTemplates) {
         log("Templates faltando (SKUs):");
         for (var k in missingTemplateCounter) {

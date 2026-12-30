@@ -1,5 +1,3 @@
-
-// Ensure a document is open
 if (app.documents.length === 0) {
     alert("No document open.");
 } else {
@@ -13,8 +11,7 @@ if (app.documents.length === 0) {
         // Clear previous find/change preferences
         app.findTextPreferences = NothingEnum.NOTHING;
         app.changeTextPreferences = NothingEnum.NOTHING;
-
-        // Set find what: literal "\n"
+        "
         app.findTextPreferences.findWhat = "\\n";
 
         // Set change to: forced line break (SpecialCharacter.FORCED_LINE_BREAK)
